@@ -3,7 +3,7 @@
 Full notes for each release are on the
 [releases page](https://github.com/nejcar20/yowl/releases).
 
-## Unreleased
+## Windows 1.4.1 — 2026-12-19
 
 ### Added
 - **Windows: lid trigger.** Off by default. While armed with it on, closing

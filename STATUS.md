@@ -7,8 +7,9 @@ _26 November 2026_
   `brew install --cask nejcar20/tap/yowl`. Cut releases with
   `./Scripts/release.sh <version>`.
 - **Windows:** live in the [Microsoft
-  Store](https://apps.microsoft.com/detail/9NM387X4WVV2). 1.4.0 submitted for
-  certification on 27 November 2026; it publishes automatically once it passes. The package comes from
+  Store](https://apps.microsoft.com/detail/9NM387X4WVV2). 1.4.1 (lid trigger, isolated
+  responses) submitted on 19 December 2026, released without a hardware test
+  of the lid code. The package comes from
   the `Windows` workflow. Store listing text is edited in Partner Center; the
   manifest description only seeds it.
 - **Changes:** see [CHANGELOG.md](CHANGELOG.md).
@@ -33,7 +34,7 @@ Ordered by how much each one helps a thief or causes a missed alarm.
 
 ### Windows
 1. ~~No lid trigger~~ and ~~one throwing response stops the rest~~: fixed
-   on main, not yet released or tried on real hardware. The lid trigger is off
+   in 1.4.1, not yet tried on real hardware. The lid trigger is off
    by default; with it off, closing the lid while armed (before any trigger
    fires) still sleeps the laptop.
 2. When a lid hold ends with the lid still shut, it is unverified whether
