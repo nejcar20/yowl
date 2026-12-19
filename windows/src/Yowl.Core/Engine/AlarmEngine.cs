@@ -174,8 +174,19 @@ public sealed class AlarmEngine
 
     private async Task ResetResponsesAsync()
     {
-        foreach (var response in _responses) await response.ResetAsync();
+        foreach (var response in _responses)
+        {
+            // One failure must not leave the siren or the forced volume behind.
+            try { await response.ResetAsync(); }
+            catch (Exception e) { ResponseFailed?.Invoke(response.Identifier, e); }
+        }
     }
+
+    /// <summary>
+    /// A response threw. The others still run: a failed photograph must not
+    /// stop the alert, and a failed alert must not stop the siren.
+    /// </summary>
+    public event Action<string, Exception>? ResponseFailed;
 
     internal void HandleTrigger(TriggerId id, TimeSpan grace)
     {
@@ -203,6 +214,20 @@ public sealed class AlarmEngine
     }
 
     /// <summary>
+    /// Windows is about to sleep. Sleep cannot be refused, so during the grace
+    /// period the alarm fires now rather than on a timer that will not run:
+    /// someone shutting the lid mid-countdown is the theft the countdown was
+    /// waiting to confirm. On wake, <see cref="ResumeAfterWake"/> sounds it again.
+    /// </summary>
+    public void SystemWillSleep()
+    {
+        if (State is not AlarmState.Grace) return;
+        _graceWork?.Cancel();
+        _graceWork = null;
+        GraceExpired();
+    }
+
+    /// <summary>
     /// The machine slept mid-alarm and has come back. A thief who opens the lid
     /// should meet the siren again; an owner who already disarmed should meet
     /// silence. Safe to call on every wake: the state check is the whole guard.
@@ -226,7 +251,8 @@ public sealed class AlarmEngine
             // response is awaiting, and a siren started after the reset would
             // scream with the UI showing "Arm" and no way to stop it.
             if (!State.IsFiring) return;
-            await response.FireAsync(context);
+            try { await response.FireAsync(context); }
+            catch (Exception e) { ResponseFailed?.Invoke(response.Identifier, e); }
         }
         if (State.IsFiring) ResponsesFired?.Invoke();
     }

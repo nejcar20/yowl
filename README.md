@@ -129,10 +129,12 @@ It does the same things — charger and movement triggers, a siren forced to the
 built-in speakers, screen lock, photographs, ntfy alerts — with these
 differences:
 
-- **No lid-angle trigger.** Windows laptops have no hinge sensor to read.
-- **Closing the lid keeps it screaming, without a password.** While the siren
-  sounds, Yowl sets the lid-close action to *Do nothing* for the time you
-  chose, then puts your setting back.
+- **The lid trigger fires when the lid shuts**, not part-way: Windows laptops
+  have no hinge sensor to read. It is off by default. While armed with it on,
+  closing the lid does nothing but sound the alarm.
+- **Closing the lid keeps it screaming, without a password.** During the
+  countdown and while the siren sounds, Yowl sets the lid-close action to *Do
+  nothing* for the time you chose, then puts your setting back.
 - **Headphones on a combined jack** can take the siren on some Realtek laptops,
   where speakers and jack are one audio device.
 

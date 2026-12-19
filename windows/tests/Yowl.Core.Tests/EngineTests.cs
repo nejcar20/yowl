@@ -61,6 +61,37 @@ public class AlarmEngineTests
         new(triggers, responses, _clock, _passcodes, _sleep);
 
     [Fact]
+    public async Task OneFailingResponseDoesNotStopTheOthers()
+    {
+        var trigger = new StubTrigger("t");
+        var before = new StubResponse("before");
+        var after = new StubResponse("after");
+        var engine = Engine([trigger], before, new ThrowingResponse("broken"), after);
+        var failures = new List<string>();
+        engine.ResponseFailed += (id, _) => failures.Add(id);
+
+        engine.Arm();
+        trigger.Fire();
+        await engine.PendingFire;
+
+        Assert.Single(before.Fired);
+        Assert.Single(after.Fired);
+        Assert.Equal(["broken"], failures);
+    }
+
+    [Fact]
+    public void OneFailingResetDoesNotStopTheOthers()
+    {
+        var trigger = new StubTrigger("t");
+        var after = new StubResponse("after");
+        var engine = Engine([trigger], new ThrowingResponse("broken"), after);
+        engine.Arm();
+        trigger.Fire();
+        Assert.True(engine.Disarm("1234"));
+        Assert.Equal(1, after.ResetCount);
+    }
+
+    [Fact]
     public void ArmingWithoutAPasscodeOrScreenLockIsRefused()
     {
         var passcodes = new InMemoryPasscodes();

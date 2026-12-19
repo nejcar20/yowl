@@ -32,4 +32,5 @@ public sealed record YowlDependencies(
     IScreenUnlockObserver ScreenUnlocks,
     ISystemSleepObserver SystemSleep,
     ILidSleepSuppressor LidSleep,
-    ILoginItem LoginItem);
+    ILoginItem LoginItem,
+    ILidSwitch LidSwitch);

@@ -272,11 +272,23 @@ public sealed class FakeLidSleep(bool available = true) : ILidSleepSuppressor
     public int ReleaseCount { get; private set; }
     public int RecoverCount { get; private set; }
     public bool IsHeld { get; private set; }
+    /// <summary>Held with no time limit, for an armed laptop watching its lid.</summary>
+    public bool IsHeldWhileArmed { get; private set; }
+    public int ArmedHoldCount { get; private set; }
 
     public Task<bool> HoldAsync(TimeSpan duration)
     {
         Holds.Add(duration);
         IsHeld = true;
+        IsHeldWhileArmed = false;
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> HoldWhileArmedAsync()
+    {
+        ArmedHoldCount++;
+        IsHeld = true;
+        IsHeldWhileArmed = true;
         return Task.FromResult(true);
     }
 
@@ -284,10 +296,37 @@ public sealed class FakeLidSleep(bool available = true) : ILidSleepSuppressor
     {
         ReleaseCount++;
         IsHeld = false;
+        IsHeldWhileArmed = false;
         return Task.CompletedTask;
     }
 
     public void RecoverFromCrash() => RecoverCount++;
+}
+
+public sealed class FakeLidSwitch(bool available = true, bool? open = true) : ILidSwitch
+{
+    private Action<bool>? _onChange;
+    public bool IsAvailable { get; } = available;
+    public bool? IsOpen { get; private set; } = open;
+    public bool IsMonitoring => _onChange is not null;
+    public void Start(Action<bool> onChange) => _onChange = onChange;
+    public void Stop() => _onChange = null;
+
+    public void Simulate(bool open)
+    {
+        IsOpen = open;
+        _onChange?.Invoke(open);
+    }
+}
+
+/// <summary>A response that throws, to prove the others still run.</summary>
+public sealed class ThrowingResponse(string id) : IResponse
+{
+    public string Identifier { get; } = id;
+    public bool IsAvailable => true;
+    public bool IsEnabled { get; set; } = true;
+    public Task FireAsync(AlarmContext context) => throw new InvalidOperationException("fire failed");
+    public Task ResetAsync() => Task.FromException(new InvalidOperationException("reset failed"));
 }
 
 public sealed class FakeLoginItem : ILoginItem

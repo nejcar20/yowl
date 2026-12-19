@@ -32,11 +32,12 @@ Ordered by how much each one helps a thief or causes a missed alarm.
    unplug the headphones.
 
 ### Windows
-1. **No lid trigger**, and the lid action is only overridden while sounding, so
-   shutting the lid while armed sleeps the laptop. Use
-   `GUID_LIDSWITCH_STATE_CHANGE` and hold from arming.
-2. **One throwing response stops the rest** (`AlarmEngine.FireResponsesAsync`),
-   and there is no `Application.ThreadException` handler.
+1. ~~No lid trigger~~ and ~~one throwing response stops the rest~~: fixed
+   on main, not yet released or tried on real hardware. The lid trigger is off
+   by default; with it off, closing the lid while armed (before any trigger
+   fires) still sleeps the laptop.
+2. When a lid hold ends with the lid still shut, it is unverified whether
+   Windows then sleeps or stays awake until the battery runs out.
 3. The power and sleep buttons, and Shut down on the lock screen, are not
    handled.
 4. The lid action is not restored after a hard power-off unless Yowl is

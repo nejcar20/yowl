@@ -36,8 +36,8 @@ internal sealed class PanelForm : Form
     // Settings
     private readonly FlowLayoutPanel _settings;
     private readonly Label _locked, _nothingEnabled, _settingsMessage, _graceValue, _score, _changeLabel;
-    private readonly CheckBox _power, _motion, _siren, _lock, _snapshot, _alert, _lid, _login;
-    private readonly FlowLayoutPanel _motionGroup, _snapshotGroup, _alertGroup, _lidGroup;
+    private readonly CheckBox _power, _motion, _lidTrigger, _siren, _lock, _snapshot, _alert, _lid, _login;
+    private readonly FlowLayoutPanel _motionGroup, _lidTriggerGroup, _snapshotGroup, _alertGroup, _lidGroup;
     private readonly TrackBar _sensitivity, _grace;
     private readonly Button _test, _openPhotos, _changePasscode;
     private readonly RadioButton _iphone, _android;
@@ -133,6 +133,9 @@ internal sealed class PanelForm : Form
         });
         _motionGroup.Controls.Add(_test);
         _motionGroup.Controls.Add(Caption("Nudge the laptop: the number should jump. Wave a hand in front of it: the number should not. If waving DOES move it, your background is too repetitive for this — blinds, tiles and brick confuse it."));
+        _lidTrigger = Into(_settings, Check("Lid is closed", (_, on) => _model.SetLidTriggerEnabled(on)));
+        _lidTriggerGroup = Into(_settings, Indented());
+        _lidTriggerGroup.Controls.Add(Caption("While armed, closing the lid sounds the alarm instead of sleeping. Also turns on \"Keep screaming with the lid closed\". Disarm before you close the lid yourself."));
         _nothingEnabled = Into(_settings, Caption("Nothing is set to watch for anything — arming will refuse.", Warning));
 
         Into(_settings, Heading("When the alarm fires"));
@@ -192,7 +195,7 @@ internal sealed class PanelForm : Form
             if (!_rendering && _lidHold.SelectedIndex >= 0) _model.SetLidHold(LidSleepLimits.HoldChoices[_lidHold.SelectedIndex]);
         };
         _lidGroup.Controls.Add(_lidHold);
-        _lidGroup.Controls.Add(Caption("It holds sleep off only while the siren is sounding, then lets go on its own — so a laptop shut in a bag always gets to sleep. Longer is not better: every extra minute is another minute it cannot."));
+        _lidGroup.Controls.Add(Caption("It holds sleep off only during the countdown and while the siren is sounding, then lets go on its own — so a laptop shut in a bag always gets to sleep. Longer is not better: every extra minute is another minute it cannot."));
 
         _login = Into(_settings, Check("Start at login", (_, on) => _model.SetLaunchAtLogin(on)));
 
@@ -348,6 +351,9 @@ internal sealed class PanelForm : Form
         _power.Checked = m.PowerEnabled;
         _motion.Visible = m.MotionAvailable;
         _motion.Checked = m.MotionEnabled;
+        _lidTrigger.Visible = m.LidTriggerAvailable;
+        _lidTrigger.Checked = m.LidTriggerEnabled;
+        _lidTriggerGroup.Visible = m.LidTriggerAvailable && m.LidTriggerEnabled;
         _motionGroup.Visible = m.MotionAvailable && m.MotionEnabled;
         _sensitivity.Value = (int)Math.Round(m.MotionSensitivityValue * 100);
         _test.Text = m.IsCalibrating ? "Stop test" : "Test sensitivity";

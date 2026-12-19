@@ -5,6 +5,7 @@ public readonly record struct TriggerId(string Value)
 {
     public static readonly TriggerId Power = new("power");
     public static readonly TriggerId Motion = new("motion");
+    public static readonly TriggerId Lid = new("lid");
 
     public override string ToString() => Value;
 }

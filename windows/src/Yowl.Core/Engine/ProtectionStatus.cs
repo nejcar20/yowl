@@ -48,6 +48,8 @@ public abstract record ProtectionStatus
         // to walk away from the laptop; they need the next action.
         if (blocked.Contains(TriggerId.Power))
             return "Plug the charger in to arm, or switch on another trigger in Settings.";
+        if (blocked.Contains(TriggerId.Lid))
+            return "Open the lid to arm, or switch on another trigger in Settings.";
         return "Nothing can fire right now. Switch on another trigger in Settings.";
     }
 }

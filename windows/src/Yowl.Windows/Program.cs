@@ -24,15 +24,28 @@ internal static class Program
         using var instance = new Mutex(initiallyOwned: true, @"Local\com.jernejkocica.yowl", out var first);
         if (!first) return 0;
 
+        var dataDirectory = AppPackage.DataDirectory;
+
+        // An error nobody caught is logged and the app keeps running. The
+        // default is a dialog with Quit on it, which ends the alarm.
+        ErrorLog.Start(dataDirectory);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => ErrorLog.Write("Unhandled error", e.Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            ErrorLog.Write("Unobserved task error", e.Exception);
+            e.SetObserved();
+        };
+
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         UiThread.Capture();
 
-        var dataDirectory = AppPackage.DataDirectory;
         var secrets = new DpapiSecretStore(Path.Combine(dataDirectory, "Secrets"));
         var audio = new SpeakerAudio();
         var camera = new WinRtCamera();
+        using var lidSwitch = new LidSwitchMonitor(LidActionSuppressor.LidPresent());
 
         // The only place the concrete Windows types are named.
         var controller = new YowlController(new YowlDependencies(
@@ -53,7 +66,9 @@ internal static class Program
             ScreenUnlocks: new SessionUnlockObserver(),
             SystemSleep: new SystemSleepObserver(),
             LidSleep: new LidActionSuppressor(dataDirectory),
-            LoginItem: AppPackage.IsPackaged ? new StartupTaskLoginItem() : new RunKeyLoginItem()));
+            LoginItem: AppPackage.IsPackaged ? new StartupTaskLoginItem() : new RunKeyLoginItem(),
+            LidSwitch: lidSwitch));
+        controller.ResponseFailed += (id, e) => ErrorLog.Write($"The {id} response failed", e);
 
         // Every way out puts the user's audio and lid setting back. SessionEnded,
         // not SessionEnding: Ending fires while Windows is still asking, so a

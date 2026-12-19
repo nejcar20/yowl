@@ -3,6 +3,22 @@
 Full notes for each release are on the
 [releases page](https://github.com/nejcar20/yowl/releases).
 
+## Unreleased
+
+### Added
+- **Windows: lid trigger.** Off by default. While armed with it on, closing
+  the lid sounds the alarm instead of sleeping the laptop.
+
+### Fixed
+- **Windows: closing the lid during the countdown no longer sleeps through
+  it.** The lid is held for the countdown, and if Windows sleeps anyway the
+  alarm fires at once and sounds again on wake.
+- **Windows: one failing response no longer stops the rest.** A photograph or
+  alert that throws used to skip everything after it, siren included.
+- **Windows: an unexpected error is logged** to `errors.log` in Yowl's data
+  folder instead of showing a dialog whose Quit ends the alarm.
+- Windows: updated NAudio to 2.4.
+
 ## 1.4.0 — 2026-11-27
 
 ### Changed

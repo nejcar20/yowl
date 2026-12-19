@@ -25,6 +25,7 @@ public sealed class YowlController
     private readonly AlarmEngine _engine;
     private readonly PowerTrigger _power;
     private readonly MotionTrigger _motion;
+    private readonly LidTrigger _lid;
     private readonly SirenResponse _siren;
     private readonly ScreenLockResponse _screenLock;
     private readonly SnapshotResponse _snapshot;
@@ -41,12 +42,13 @@ public sealed class YowlController
         // one device conflict, and reusing the detector's frames gives a photo
         // from the exact moment the alarm fired.
         _motion = new MotionTrigger(deps.Camera, new EgoMotionDetector(prefs.MotionThreshold), prefs.Grace);
+        _lid = new LidTrigger(deps.LidSwitch, prefs.Grace);
         _siren = new SirenResponse(deps.Siren, deps.Audio, deps.Clock);
         _screenLock = new ScreenLockResponse(deps.ScreenLocker);
         _snapshot = new SnapshotResponse(deps.Camera, deps.Evidence, deps.Clock);
         _alert = new AlertResponse(new NtfyTransport(deps.Topics.Read().Value, deps.Http), deps.Evidence);
 
-        _engine = new AlarmEngine([_power, _motion], [_siren, _screenLock, _snapshot, _alert],
+        _engine = new AlarmEngine([_power, _motion, _lid], [_siren, _screenLock, _snapshot, _alert],
                                   deps.Clock, deps.Passcodes, deps.SleepAssertion);
         _engine.StateChanged += OnStateChanged;
         _engine.ResponsesFired += () =>
@@ -73,6 +75,10 @@ public sealed class YowlController
 
         deps.LidSleep.RecoverFromCrash();
         LidSleepEnabled = deps.LidSleep.IsAvailable && prefs.IsEnabled(LidSleepKey);
+        // Watching the lid needs the lid held at "Do nothing", so it rides on
+        // the lid setting: off with it, and off by default.
+        _lid.IsEnabled = LidTriggerAvailable && LidSleepEnabled
+                         && prefs.IsEnabled(_lid.Identifier, defaultValue: false);
         LidHold = prefs.LidHold;
         Grace = prefs.Grace;
         MotionSensitivityValue = MotionSensitivity.SensitivityFor(prefs.MotionThreshold);
@@ -83,12 +89,23 @@ public sealed class YowlController
 
         deps.ScreenUnlocks.Start(DisarmByScreenUnlock);
         deps.SystemSleep.Start(
-            onWillSleep: () => { if (State.IsFiring) _ = _alert.SendSleepNoticeAsync(); },
+            onWillSleep: () =>
+            {
+                _engine.SystemWillSleep();
+                if (State.IsFiring) _ = _alert.SendSleepNoticeAsync();
+            },
             onDidWake: () => _engine.ResumeAfterWake());
     }
 
     /// <summary>Raised on the UI thread whenever anything below has changed.</summary>
     public event Action? Changed;
+
+    /// <summary>A response threw while firing or resetting; the rest still ran.</summary>
+    public event Action<string, Exception>? ResponseFailed
+    {
+        add => _engine.ResponseFailed += value;
+        remove => _engine.ResponseFailed -= value;
+    }
 
     private void Notify() => Changed?.Invoke();
 
@@ -137,6 +154,8 @@ public sealed class YowlController
 
     public TimeSpan Grace { get; private set; }
     public bool LidSleepAvailable => _deps.LidSleep.IsAvailable;
+    public bool LidTriggerAvailable => _lid.IsAvailable && _deps.LidSleep.IsAvailable;
+    public bool LidTriggerEnabled => _lid.IsActive();
     public bool LidSleepEnabled { get; private set; }
     public TimeSpan LidHold { get; private set; }
     public bool LaunchAtLogin { get; private set; }
@@ -236,7 +255,7 @@ public sealed class YowlController
         _ = _deps.LidSleep.ReleaseAsync();
     }
 
-    private IEnumerable<ITrigger> AllTriggers => [_power, _motion];
+    private IEnumerable<ITrigger> AllTriggers => [_power, _motion, _lid];
 
     private void OnStateChanged(AlarmState state)
     {
@@ -273,13 +292,30 @@ public sealed class YowlController
         Math.Max(0, (int)Math.Ceiling((deadline - _deps.Clock.Now).TotalSeconds));
 
     /// <summary>
-    /// Holds sleep off with the lid shut while the siren sounds, once, for a
-    /// bounded time. Releasing is the safe default; holding must be earned.
+    /// What closing the lid does, by state. Releasing is the safe default;
+    /// holding must be earned.
+    ///  - Firing: held for a bounded time, so the siren keeps going.
+    ///  - Grace: held until the countdown ends in a siren or a disarm, so a lid
+    ///    closed mid-countdown does not sleep through it.
+    ///  - Armed: held only when the lid is watched, because then closing it
+    ///    fires the alarm. Holding it otherwise would leave an owner who shuts
+    ///    their armed laptop with one that never sleeps.
     /// </summary>
     private void UpdateLidSleepHold(AlarmState state)
     {
-        if (state.IsFiring && LidSleepEnabled) _ = _deps.LidSleep.HoldAsync(LidHold);
-        else _ = _deps.LidSleep.ReleaseAsync();
+        switch (state)
+        {
+            case AlarmState.Firing when LidSleepEnabled:
+                _ = _deps.LidSleep.HoldAsync(LidHold);
+                break;
+            case AlarmState.Grace when LidSleepEnabled:
+            case AlarmState.ArmedState when LidTriggerEnabled:
+                _ = _deps.LidSleep.HoldWhileArmedAsync();
+                break;
+            default:
+                _ = _deps.LidSleep.ReleaseAsync();
+                break;
+        }
     }
 
     private void RefreshPasscodeRequirement()
@@ -431,6 +467,31 @@ public sealed class YowlController
         if (SettingsLocked) return;
         LidSleepEnabled = enabled && _deps.LidSleep.IsAvailable;
         _deps.Preferences.SetEnabled(LidSleepKey, LidSleepEnabled);
+        if (!LidSleepEnabled && _lid.IsEnabled)
+        {
+            _lid.IsEnabled = false;
+            _deps.Preferences.SetEnabled(_lid.Identifier, false);
+            RefreshProtectionWarning();
+        }
+        Notify();
+    }
+
+    /// <summary>
+    /// Fire when the lid is closed. Turning it on also turns on keeping the
+    /// siren going with the lid closed: a lid trigger whose siren stops as the
+    /// lid shuts would be no alarm at all.
+    /// </summary>
+    public void SetLidTriggerEnabled(bool enabled)
+    {
+        if (SettingsLocked) return;
+        _lid.IsEnabled = enabled && LidTriggerAvailable;
+        _deps.Preferences.SetEnabled(_lid.Identifier, _lid.IsEnabled);
+        if (_lid.IsEnabled && !LidSleepEnabled)
+        {
+            LidSleepEnabled = true;
+            _deps.Preferences.SetEnabled(LidSleepKey, true);
+        }
+        RefreshProtectionWarning();
         Notify();
     }
 

@@ -43,28 +43,35 @@ internal sealed partial class LidActionSuppressor(string stateDirectory) : ILidS
 
     public Task<bool> HoldAsync(TimeSpan duration)
     {
-        if (!IsAvailable) return Task.FromResult(false);
         var hold = LidSleepLimits.Clamp(duration);
+        return Task.FromResult(Hold(original => StartWatchdog(original, hold)));
+    }
+
+    public Task<bool> HoldWhileArmedAsync() => Task.FromResult(Hold(StartExitWatchdog));
+
+    private bool Hold(Action<Original> startWatchdog)
+    {
+        if (!IsAvailable) return false;
         try
         {
             // A hold already in place keeps the values saved before it, never
             // the "Do nothing" it set itself.
             var original = LoadOriginal() ?? ReadCurrent();
-            if (original is null) return Task.FromResult(false);
+            if (original is null) return false;
             Directory.CreateDirectory(stateDirectory);
             File.WriteAllText(RestorePath, JsonSerializer.Serialize(original));
 
-            StartWatchdog(original, hold);
+            startWatchdog(original);
             if (!Write(original.Scheme, DoNothing, DoNothing))
             {
                 Restore(original);
-                return Task.FromResult(false);
+                return false;
             }
-            return Task.FromResult(true);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            return Task.FromResult(false);
+            return false;
         }
     }
 
@@ -123,6 +130,30 @@ internal sealed partial class LidActionSuppressor(string stateDirectory) : ILidS
         });
     }
 
+    /// <summary>
+    /// The armed hold has no time limit, so its watchdog waits for Yowl itself
+    /// to exit, however it exits, and then puts the setting back. PowerShell,
+    /// because cmd.exe cannot wait on another process.
+    /// </summary>
+    private void StartExitWatchdog(Original original)
+    {
+        StopWatchdog();
+        var scheme = original.Scheme.ToString("D");
+        var restorePath = RestorePath.Replace("'", "''");
+        var script = $"Wait-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue;"
+                   + $" powercfg /setacvalueindex {scheme} SUB_BUTTONS LIDACTION {original.Ac};"
+                   + $" powercfg /setdcvalueindex {scheme} SUB_BUTTONS LIDACTION {original.Dc};"
+                   + $" powercfg /setactive {scheme};"
+                   + $" Remove-Item -LiteralPath '{restorePath}' -ErrorAction SilentlyContinue";
+        _watchdog = Process.Start(new ProcessStartInfo(
+            "powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        });
+    }
+
     private void StopWatchdog()
     {
         try
@@ -167,7 +198,7 @@ internal sealed partial class LidActionSuppressor(string stateDirectory) : ILidS
     }
 
     /// <summary>SYSTEM_POWER_CAPABILITIES starts with three BOOLEANs; LidPresent is the third.</summary>
-    private static bool LidPresent()
+    internal static bool LidPresent()
     {
         var buffer = Marshal.AllocHGlobal(256);
         try

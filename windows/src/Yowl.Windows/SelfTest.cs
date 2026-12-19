@@ -87,6 +87,11 @@ internal static class SelfTest
         });
 
         Check("Lid", () => new LidActionSuppressor(Path.GetTempPath()).Describe());
+        Check("Lid switch", () =>
+        {
+            using var monitor = new LidSwitchMonitor(LidActionSuppressor.LidPresent());
+            return monitor.Describe();
+        });
 
         Check("Audio outputs", () =>
         {

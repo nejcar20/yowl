@@ -78,7 +78,11 @@ internal sealed class SpeakerAudio : ISirenPlayer, IAudioOutputControl, IDisposa
     {
         try
         {
-            var value = device.Properties[PropertyKeys.PKEY_AudioEndpoint_FormFactor]?.Value;
+            // Contains first: since NAudio 2.4 the indexer returns a struct, so
+            // a missing property can no longer be tested for null.
+            var properties = device.Properties;
+            if (!properties.Contains(PropertyKeys.PKEY_AudioEndpoint_FormFactor)) return false;
+            var value = properties[PropertyKeys.PKEY_AudioEndpoint_FormFactor].Value;
             return value is uint formFactor && formFactor == FormFactorSpeakers;
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException)

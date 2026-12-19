@@ -82,6 +82,11 @@ signs what it publishes.
      close the lid: it should keep sounding for the chosen time, and
      *Control Panel → Power Options → Choose what closing the lid does* should
      be back to your setting afterwards.
+   - Turn on **Lid is closed**, arm with the lid open, close the lid: the
+     siren should start with the lid shut. Disarm, and closing the lid should
+     sleep the laptop as normal again.
+   - With **Lid is closed** on and armed, end Yowl in Task Manager: within a
+     few seconds the lid setting should be back to yours.
 
 ## Windows pieces
 
@@ -96,13 +101,17 @@ signs what it publishes.
 | AVAudioEngine siren | Same generated sweep, via NAudio | `SpeakerAudio.cs` |
 | AVFoundation camera | `Windows.Media.Capture` frame reader | `WinRtCamera.cs` |
 | Vision translational registration | Yowl's own coarse-to-fine block matching | `Yowl.Core/Vision/TranslationalRegistration.cs` |
-| sudoers rule for `pmset disablesleep` | Lid close action set to *Do nothing* for the hold, restored by a watchdog `cmd.exe` and at next launch | `LidActionSuppressor.cs` |
+| sudoers rule for `pmset disablesleep` | Lid close action set to *Do nothing* for the hold, restored by a watchdog process and at next launch | `LidActionSuppressor.cs` |
+| Hinge angle sensor | `GUID_LIDSWITCH_STATE_CHANGE`: open or shut, no angle | `LidSwitchMonitor.cs` |
 | SMAppService login item | `HKCU\…\Run` | `SystemServices.cs` |
 | Concealed pasteboard type | Clipboard flags that keep it out of clipboard history and cloud sync | `SystemServices.cs` |
 
 ## Differences from the Mac app
 
-- **No lid-angle trigger.** Windows laptops expose no hinge sensor.
+- **The lid trigger fires on the lid shutting**, not part-way: Windows
+  laptops expose no hinge sensor. So that the shutting lid does not sleep the
+  laptop first, the lid action is held at *Do nothing* the whole time Yowl is
+  armed with this trigger on. A watchdog puts it back if Yowl exits.
 - **Headphones on a combined jack.** Where the speakers and headphone jack are
   one audio endpoint (common on Realtek laptops), plugging headphones in moves
   that endpoint to the jack, and the siren goes there. Separate endpoints (USB,

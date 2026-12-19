@@ -26,10 +26,11 @@ public class ControllerTests
     private readonly FakeSystemSleep _systemSleep = new();
     private readonly FakeLidSleep _lidSleep = new();
     private readonly FakeLoginItem _login = new();
+    private readonly FakeLidSwitch _lidSwitch = new();
 
     private YowlController Controller() => new(new YowlDependencies(
         _passcodes, _prefs, _topics, _camera, _power, _audio, _siren, _locker, _sleep, _evidence,
-        _http, _clock, _clipboard, _shell, _unlocks, _systemSleep, _lidSleep, _login));
+        _http, _clock, _clipboard, _shell, _unlocks, _systemSleep, _lidSleep, _login, _lidSwitch));
 
     private YowlController ArmedController()
     {
@@ -247,6 +248,100 @@ public class ControllerTests
         Assert.Equal([TimeSpan.FromMinutes(2)], _lidSleep.Holds);
         controller.Disarm("1234");
         Assert.False(_lidSleep.IsHeld);
+    }
+
+    [Fact]
+    public void TheLidIsNotWatchedUnlessAskedFor()
+    {
+        var controller = ArmedController();
+        Assert.False(controller.LidTriggerEnabled);
+        Assert.False(_lidSleep.IsHeld);
+        _lidSwitch.Simulate(open: false);
+        Assert.False(controller.IsFiring);
+    }
+
+    [Fact]
+    public async Task ClosingTheLidWhileWatchedFiresAndKeepsTheSirenGoing()
+    {
+        _prefs.SetEnabled(YowlController.LidSleepKey, false);
+        _passcodes.SetPasscode("1234");
+        var controller = Controller();
+        controller.SetLidTriggerEnabled(true);
+        Assert.True(controller.LidSleepEnabled, "watching the lid needs the siren kept going with it shut");
+
+        controller.Arm();
+        // Held from arming, or Windows would start sleeping as the lid shuts.
+        Assert.True(_lidSleep.IsHeldWhileArmed);
+
+        _lidSwitch.Simulate(open: false);
+        await controller.Engine.PendingFire;
+        Assert.True(controller.IsFiring);
+        Assert.Equal(new AlarmState.Firing(TriggerId.Lid), controller.State);
+        // The unbounded hold is swapped for the bounded one once it is screaming.
+        Assert.False(_lidSleep.IsHeldWhileArmed);
+        Assert.Equal([controller.LidHold], _lidSleep.Holds);
+
+        controller.Disarm("1234");
+        Assert.False(_lidSleep.IsHeld);
+    }
+
+    [Fact]
+    public void ArmingWithTheLidShutAndOnlyTheLidWatchedIsRefused()
+    {
+        _prefs.SetEnabled("power", false);
+        _prefs.SetEnabled("motion", false);
+        _passcodes.SetPasscode("1234");
+        var controller = Controller();
+        controller.SetLidTriggerEnabled(true);
+        _lidSwitch.Simulate(open: false);
+
+        controller.Arm();
+        Assert.False(controller.IsArmed);
+        Assert.Contains("Open the lid", controller.ErrorMessage);
+    }
+
+    [Fact]
+    public void TurningOffTheLidSettingStopsWatchingTheLid()
+    {
+        var controller = Controller();
+        controller.SetLidTriggerEnabled(true);
+        controller.SetLidSleepEnabled(false);
+        Assert.False(controller.LidTriggerEnabled);
+        Assert.False(_prefs.IsEnabled("lid", defaultValue: false));
+    }
+
+    [Fact]
+    public void TheCountdownHoldsTheLidSoClosingItDoesNotSleepThroughIt()
+    {
+        _prefs.Grace = TimeSpan.FromSeconds(10);
+        var controller = ArmedController();
+        Assert.False(_lidSleep.IsHeld, "not watching the lid, so closing it while armed sleeps as normal");
+        _power.Simulate(onAc: false);
+        Assert.IsType<AlarmState.Grace>(controller.State);
+        Assert.True(_lidSleep.IsHeldWhileArmed);
+        controller.Disarm("1234");
+        Assert.False(_lidSleep.IsHeld);
+    }
+
+    [Fact]
+    public async Task SleepingDuringTheCountdownFiresAtOnce()
+    {
+        _prefs.Grace = TimeSpan.FromSeconds(30);
+        var controller = ArmedController();
+        _power.Simulate(onAc: false);
+        Assert.IsType<AlarmState.Grace>(controller.State);
+
+        _systemSleep.SimulateSleep();
+        await controller.Engine.PendingFire;
+        Assert.True(controller.IsFiring);
+    }
+
+    [Fact]
+    public void SleepingWhileArmedButUntriggeredStaysQuiet()
+    {
+        var controller = ArmedController();
+        _systemSleep.SimulateSleep();
+        Assert.Equal(AlarmState.Armed, controller.State);
     }
 
     [Fact]

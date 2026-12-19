@@ -16,6 +16,15 @@ public interface ILidSleepSuppressor
     /// <summary>Holds sleep off for at most <paramref name="duration"/>. False if refused.</summary>
     Task<bool> HoldAsync(TimeSpan duration);
 
+    /// <summary>
+    /// Holds the lid at "Do nothing" with no time limit, for as long as Yowl is
+    /// armed and watching the lid: closing it must start the alarm, not sleep.
+    /// Safe only because closing the lid then fires the alarm, which swaps this
+    /// for the bounded <see cref="HoldAsync"/>. Released by
+    /// <see cref="ReleaseAsync"/>, or by a watchdog if Yowl exits. False if refused.
+    /// </summary>
+    Task<bool> HoldWhileArmedAsync();
+
     Task ReleaseAsync();
 
     /// <summary>
